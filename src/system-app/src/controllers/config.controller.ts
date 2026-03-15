@@ -4,22 +4,6 @@ import { wsService } from '../services/ws.service';
 import { InstallationWebsiteConfig } from '../types/installation.types';
 
 /**
- * Normalizes incoming partial configuration by falling back to existing values.
- * @param {Partial<InstallationWebsiteConfig>} partial - Incoming partial config payload.
- * @returns {InstallationWebsiteConfig} A full, validated config candidate.
- */
-//!: Takes partial config and produces a complete with defaults from current.
-const toConfigCandidate = (partial: Partial<InstallationWebsiteConfig>): InstallationWebsiteConfig => {
-  const config = configService.config;
-  return {
-    schoolDomain: typeof partial.schoolDomain === 'string' ? partial.schoolDomain : config.schoolDomain,
-    trackBlackboard: typeof partial.trackBlackboard === 'boolean' ? partial.trackBlackboard : config.trackBlackboard,
-    trackMicrosoft365: typeof partial.trackMicrosoft365 === 'boolean' ? partial.trackMicrosoft365 : config.trackMicrosoft365,
-    trackGoogleWorkspace: typeof partial.trackGoogleWorkspace === 'boolean' ? partial.trackGoogleWorkspace : config.trackGoogleWorkspace
-  };
-};
-
-/**
  * Reads a checkbox-style field from form data into a boolean value.
  * @param {unknown} value - Raw form field value.
  * @returns {boolean} True when the checkbox-like value indicates enabled.
@@ -82,8 +66,25 @@ const renderConfigEditor = (config: InstallationWebsiteConfig, saved: boolean): 
           setTimeout(() => {
             status.classList.add('fade-out');
             setTimeout(() => status.remove(), 400);
-          }, 6000);
+          }, 3000);
         }
+
+        const ws = new WebSocket('ws://127.0.0.1:42424/ws');
+        ws.addEventListener('message', (event) => {
+          try {
+            const msg = JSON.parse(event.data);
+            if (msg.type !== 'UPDATE' || !msg.data?.config) return;
+            const cfg = msg.data.config;
+            const domain = document.querySelector('input[name="schoolDomain"]');
+            const bb = document.querySelector('input[name="trackBlackboard"]');
+            const ms = document.querySelector('input[name="trackMicrosoft365"]');
+            const gw = document.querySelector('input[name="trackGoogleWorkspace"]');
+            if (domain) domain.value = cfg.schoolDomain;
+            if (bb) bb.checked = !!cfg.trackBlackboard;
+            if (ms) ms.checked = !!cfg.trackMicrosoft365;
+            if (gw) gw.checked = !!cfg.trackGoogleWorkspace;
+          } catch {}
+        });
       });
     </script>
   </body>
@@ -93,7 +94,7 @@ const renderConfigEditor = (config: InstallationWebsiteConfig, saved: boolean): 
 export const getInstallationConfig = (_req: Request, res: Response) => {
   return res.status(200).json({
     ok: true,
-    config: configService.config
+    config: configService.loadFromFile()
   });
 };
 
@@ -104,7 +105,7 @@ export const updateInstallationConfig = async (
 ) => {
 
   // Generate config from request body
-  const newConfig = toConfigCandidate(req.body);
+  const newConfig = configService.validate(req.body);
   if (!newConfig || typeof newConfig !== 'object') {
 
     // Handle cases where newConfig does not handle
@@ -149,6 +150,15 @@ export const updateInstallationConfig = async (
  */
 export const getInstallationConfigEditor = (req: Request, res: Response) => {
   const saved = req.query.saved === '1';
+
+  wsService.broadcast({
+    type: 'UPDATE',
+    data: {
+      config: configService.config
+    }
+  });
+  console.log('Rerendering config editor:', saved);
+
   return res.status(200).send(renderConfigEditor(configService.config, saved));
 };
 
@@ -165,12 +175,13 @@ export const updateInstallationConfigFromForm = (
   try {
 
     // Normalize incoming form data into a full config object
-    const nextConfig = toConfigCandidate({
+    const nextConfig = configService.validate({
       schoolDomain: typeof req.body.schoolDomain === 'string' ? req.body.schoolDomain : undefined,
       trackBlackboard: toCheckboxBool(req.body.trackBlackboard),
       trackMicrosoft365: toCheckboxBool(req.body.trackMicrosoft365),
       trackGoogleWorkspace: toCheckboxBool(req.body.trackGoogleWorkspace)
     });
+    console.log('Received config update from form editor:', nextConfig);
 
     // Update in-memory config and save to file
     configService.updateConfig(nextConfig);

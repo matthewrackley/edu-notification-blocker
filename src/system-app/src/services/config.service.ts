@@ -1,40 +1,33 @@
 import fs from 'fs';
-import path from 'path';
 import { env } from '../utils/env';
-import { InstallationWebsiteConfig } from '../types/installation.types';
+import { type InstallationWebsiteConfig } from '../types/installation.types';
 
 
 class ConfigService {
-  private static configPath = env.installConfig;
-  private static configFile = env.installConfigFile;
   private _config: InstallationWebsiteConfig = {
-  schoolDomain: 'lamar.edu',
-  trackBlackboard: true,
-  trackMicrosoft365: true,
-  trackGoogleWorkspace: false
-};
+    schoolDomain: 'lamar.edu',
+    trackBlackboard: true,
+    trackMicrosoft365: true,
+    trackGoogleWorkspace: false
+  };
   get config() {
     return this._config;
   }
-  get configPath () {
-    return ConfigService.configPath;
-  }
-  private static get initialized() {
-    if (fs.existsSync(ConfigService.configFile)) {
-      return true;
-    }
-    return false;
-  };
-
   // Singleton instance implementation
   private static instance: ConfigService;
-  private constructor() {
-    // If the service has already been initialized, then
-    if (ConfigService.initialized) {
-      return ConfigService.instance;
+  private constructor () {
+    if (fs.existsSync(env.installConfig)) {
+      if (fs.existsSync(env.installConfigFile)) {
+        this._config = this.loadFromFile();
+        console.log("Configuration loaded successfully from file.");
+      } else {
+        console.warn(`Config directory exists but config file not found at ${ env.installConfigFile }, creating new one with default values.`);
+        this.saveToFile();
+      }
     } else {
-      this.saveToFile(ConfigService.configFile);
-      return ConfigService.instance;
+      fs.mkdirSync(env.installConfig, { recursive: true });
+      console.log("No existing config found, creating new one with default values.");
+      this.saveToFile();
     }
   }
   public static getInstance(): ConfigService {
@@ -43,53 +36,43 @@ class ConfigService {
     }
     return ConfigService.instance;
   }
-
   /**
-   * Loads the configuration from a file. If the file does not exist, it will create one with default values.
-   * @param {string} filePath - The path to the configuration file. If not provided, it will use the default path.
-   * @returns {InstallationWebsiteConfig} The loaded configuration object.
-   * @throws Will throw an error if the configuration file is invalid or cannot be read.
+   * Saves the current configuration to a file. If the file does not exist, it will be created along with any necessary directories.
+   * @returns {InstallationWebsiteConfig} The configuration object that was saved.
+   * @throws Will throw an error if the configuration cannot be saved due to file system issues.
    */
-  loadFromFile(filePath: string = ConfigService.configFile): InstallationWebsiteConfig {
-    const absolutePath = path.resolve(filePath);
-    if (!fs.existsSync(absolutePath)) {
-      console.warn(`Config file not found at ${absolutePath}, using default configuration.`);
-      return this._config;
+  saveToFile (): InstallationWebsiteConfig {
+    if (!fs.existsSync(env.installConfig)) {
+      fs.mkdirSync(env.installConfig, { recursive: true });
+      console.log(`Config directory created at ${ env.installConfig }.`);
     }
-
-    const raw = fs.readFileSync(absolutePath, 'utf-8');
-    const parsed = JSON.parse(raw) as Partial<InstallationWebsiteConfig>;
-    return this._config = this.validate(parsed);
+    fs.writeFileSync(env.installConfigFile, JSON.stringify(this._config, null, 2), 'utf-8');
+    console.log("Configuration updated and saved to file:", env.installConfigFile);
+    return this._config;
   }
-
   validate = (partial: Partial<InstallationWebsiteConfig>): InstallationWebsiteConfig => ({
       schoolDomain: typeof partial.schoolDomain === 'string' ? partial.schoolDomain : this._config.schoolDomain,
       trackBlackboard: typeof partial.trackBlackboard === 'boolean' ? partial.trackBlackboard : this._config.trackBlackboard,
       trackMicrosoft365: typeof partial.trackMicrosoft365 === 'boolean' ? partial.trackMicrosoft365 : this._config.trackMicrosoft365,
       trackGoogleWorkspace: typeof partial.trackGoogleWorkspace === 'boolean' ? partial.trackGoogleWorkspace : this._config.trackGoogleWorkspace
     });
-
   updateConfig(partial: Partial<InstallationWebsiteConfig>): InstallationWebsiteConfig {
     return this._config = this.validate(partial);
   }
-
   /**
-   * Saves the current configuration to a file. If the file does not exist, it will be created along with any necessary directories.
-   * @param {string} filePath - The path to the configuration file. If not provided, it will use the default path.
-   * @returns {InstallationWebsiteConfig} The configuration object that was saved.
-   * @throws Will throw an error if the configuration cannot be saved due to file system issues.
+   * Loads the configuration from a file. If the file does not exist, it will create one with default values.
+   * @returns {InstallationWebsiteConfig} The loaded configuration object.
+   * @throws Will throw an error if the configuration file is invalid or cannot be read.
    */
-  saveToFile(filePath: string = ConfigService.configFile): InstallationWebsiteConfig {
-    const absolutePath = path.resolve(filePath);
-    const folderPath = path.dirname(absolutePath);
-
-    if (!fs.existsSync(folderPath)) {
-      fs.mkdirSync(folderPath, { recursive: true });
+  loadFromFile (): InstallationWebsiteConfig {
+    if (!fs.existsSync(env.installConfigFile)) {
+      console.warn(`Config file not found at ${ env.installConfigFile }, using default configuration.`);
+      this.saveToFile();
+      return this._config;
     }
-
-    fs.writeFileSync(absolutePath, JSON.stringify(this._config, null, 2), 'utf-8');
-
-    return this._config;
+    const raw = fs.readFileSync(env.installConfigFile, 'utf-8');
+    const parsed = JSON.parse(raw) as Partial<InstallationWebsiteConfig>;
+    return this.updateConfig(parsed);
   }
 }
 

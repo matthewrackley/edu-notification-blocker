@@ -11,7 +11,7 @@ import sessionService from './services/session.service';
 
 const bootstrap = () => {
   try {
-    const loadedConfig = configService.loadFromFile(env.installConfigFile);
+    const loadedConfig = configService.loadFromFile();
 
     console.log("Loaded installation config:", loadedConfig);
 

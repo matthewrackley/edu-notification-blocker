@@ -5,15 +5,14 @@ import {
   Tray,
   nativeImage,
   type MenuItemConstructorOptions,
-  webFrame,
-  WebContents,
-  Session,
-  View,
-  WebContentsView
+  MenuItem,
+  NativeImage
 } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
+import WebSocket from 'ws';
 import { configService } from '../services/config.service';
+import { env } from '../utils/env';
 // execFileAsync is a promisified version of execFile. Which should have been async to begin with.
 
 
@@ -42,16 +41,12 @@ interface TrayIpcMessage {
   type: 'quit';
 }
 
-//!: Define our `host:port`
-const port = Number(process.env.SYSTEM_APP_PORT || 42424);
-const baseUrl = `http://127.0.0.1:${port}`;
-
 //!: Declare tray and electron window objects. Initialize with a null value.
 let tray: Tray | null = null;
 let electron: BrowserWindow | null = null;
 
 //!: Set paths for tray icon assets.
-const assetsDir = path.resolve(configService.configPath, 'assets');
+const assetsDir = path.resolve(env.installConfig, 'assets');
 const moduleAssets = path.resolve(__dirname, "../../assets/");
 
 //!: Handle assets by ensuring they exist in the expected location. If not, create/copy them as needed.
@@ -130,7 +125,7 @@ const createSystemImage = (base: string) => {
 const getConfig = async (): Promise<InstallationWebsiteConfig | null> => {
   try {
     //!: Attempt to fetch config from system-app's local API endpoint.
-    const response = await fetch(`${baseUrl}/config`);
+    const response = await fetch(`http://127.0.0.1:42424/config`);
     if (!response.ok) return null;
 
     //!: If response is successful, parse the JSON and return the config object.
@@ -152,7 +147,7 @@ const getConfig = async (): Promise<InstallationWebsiteConfig | null> => {
 const updateConfig = async (partial: Partial<InstallationWebsiteConfig>): Promise<InstallationWebsiteConfig | null> => {
   try {
     //!: Attempt to send updated config fields to system-app's local API endpoint.
-    const response = await fetch(`${baseUrl}/config/update`, {
+    const response = await fetch(`http://127.0.0.1:42424/config/update`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json'
@@ -197,7 +192,6 @@ function initializeWindow (win: BrowserWindow | null = null) {
       resizable: false,
       type: 'utility',
       show: false,
-      frame: false,
       title: 'Edu Notification Blocker - Config',
       autoHideMenuBar: true,
       icon: createSystemImage('tray'),
@@ -267,7 +261,7 @@ function initializeWindow (win: BrowserWindow | null = null) {
 const openConfigEditor = (): void => {
   //!: Initialize the Electron BrowserWindow.
   electron = initializeWindow(electron);
-  void electron.loadURL(`${ baseUrl }/config/edit`);
+  void electron.loadURL(`http://127.0.0.1:42424/config/edit`);
 }
 
 /**
@@ -299,6 +293,15 @@ const buildMenu = (config: InstallationWebsiteConfig): Menu => {
   const blackboard = createSystemImage('blackboard');
 
 
+  function buildMenuItem (label: string, checked: boolean, icon: NativeImage, clickHandler: () => void) {
+    return new MenuItem({
+      label,
+      type: 'checkbox',
+      checked,
+      icon,
+      click: clickHandler
+    });
+  }
 
 
   //!: Define the menu template with dynamic labels and click handlers based on the current config.
@@ -321,48 +324,53 @@ const buildMenu = (config: InstallationWebsiteConfig): Menu => {
     {
       label: `School Domain: ${config.schoolDomain}`,
       enabled: false,
+      id: 'schoolDomain',
       type: 'normal',
       icon: lamar,
     },
     { type: 'separator' },
-    { type: 'header', label: 'Options' },
     {
       label: 'Track Blackboard',
       type: 'checkbox',
+      id: 'trackBlackboard',
       icon: blackboard,
       checked: config.trackBlackboard,
-      click: () => {
-        void toggle('trackBlackboard');
+      click: ({ checked, id }) => {
+        checked ? updateConfig({ [id]: true }) : updateConfig({ [id]: false });
       }
     },
     {
       label: 'Track Microsoft 365',
       type: 'checkbox',
+      id: 'trackMicrosoft365',
       icon: m365,
       checked: config.trackMicrosoft365,
-      click: () => {
-        void toggle('trackMicrosoft365');
+      click: ({ checked, id }) => {
+        checked ? updateConfig({ [id]: true }) : updateConfig({ [id]: false });
       }
     },
     {
       label: 'Track Google Workspace',
       type: 'checkbox',
+      id: 'trackGoogleWorkspace',
       icon: googledocs,
       checked: config.trackGoogleWorkspace,
-      click: () => {
-        void toggle('trackGoogleWorkspace');
+      click: ({ checked, id }) => {
+        checked ? updateConfig({ [id]: true }) : updateConfig({ [id]: false });
       }
     },
     { type: 'separator' },
     {
       label: 'Open Config Editor',
-      click: () => {
+      id: 'openConfigEditor',
+      click: (menu, win, event) => {
         openConfigEditor();
       }
     },
     {
       label: 'Quit',
-      click: () => {
+      id: 'quit',
+      click: (menu, win, event) => {
         notifyQuit();
         app.quit();
       }
@@ -392,6 +400,22 @@ const bootstrap = async (): Promise<void> => {
     tray ? tray.popUpContextMenu() : undefined;
   });
   app.on('window-all-closed', () => undefined);
+
+  //!: Connect to system-app WebSocket and rebuild tray menu on any UPDATE event.
+  const connectTrayWs = () => {
+    const ws = new WebSocket('ws://127.0.0.1:42424/ws');
+    ws.on('message', (raw) => {
+      try {
+        const msg = JSON.parse(raw.toString()) as { type: string; data?: { config?: InstallationWebsiteConfig } };
+        if (msg.type === 'UPDATE' && msg.data?.config && tray) {
+          tray.setContextMenu(buildMenu(msg.data.config));
+        }
+      } catch { /* ignore malformed frames */ }
+    });
+    ws.on('close', () => setTimeout(connectTrayWs, 3000));
+    ws.on('error', () => ws.terminate());
+  };
+  connectTrayWs();
 };
 
 void bootstrap();

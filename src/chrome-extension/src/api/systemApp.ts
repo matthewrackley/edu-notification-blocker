@@ -36,8 +36,7 @@ export const startSystemSession = async (): Promise<boolean> => {
 
 export const getSystemConfig = async (): Promise<InstallationConfig | null> => {
   try {
-    const url = `http://127.0.0.1:42424/config`;
-    const response = await fetch(url);
+    const response = await fetch(`http://127.0.0.1:42424/config`);
     const data = (await response.json()) as ConfigResponse;
 
     return data.ok ? data.config : null;

@@ -17,6 +17,9 @@ let wsReconnectTimer: number | null = null;
  */
 interface SystemAppWsEvent {
   type: 'ONLINE' | 'UPDATE' | 'SESSION_STARTED' | string;
+  data?: {
+    [key: string]: unknown;
+  };
 }
 
 /**
@@ -50,7 +53,6 @@ const refreshSystemConfig = async (): Promise<void> => {
     await connectSystemAppWebSocket();
     return;
   }
-
   // If connected, fetch the latest config from the system app. Also returns whether config has changed or not
   const { config, changed } = await refreshConfig();
 
@@ -102,11 +104,12 @@ const handleWSMessage = async (event: MessageEvent<string>): Promise<void> => {
         break;
       case 'UPDATE':
         shouldRun(true);
-        const { changed } = await refreshConfig();
-        changed ? await reprocessAllTabs() : undefined;
+        await refreshSystemConfig();
+        console.log('Received UPDATE event from system app with data:', payload.data);
         break;
       case 'SESSION_STARTED':
         shouldRun(true);
+        console.log(payload.data)
         break;
       default:
         console.warn('Received unknown event type from system app:', payload.type);
@@ -134,36 +137,38 @@ const connectSystemAppWebSocket = async () => {
   ws = new WebSocket('ws://127.0.0.1:42424/ws');
 
   // When websocket connection experiences an `OPEN` event
-  ws.addEventListener('open', () => {
+  ws.onopen = async function (ev) {
     // On successful connection, reset reconnect attempts counter and update system app status
     wsReconnectAttempts = 0;
     shouldRun(true);
     try {
       // We should validate our current config
-      void refreshSystemConfig();
+      await refreshSystemConfig();
     } catch (err) {
       console.error('Failed to refresh config after websocket open:', err);
     };
-  });
+  };
 
   // When websocket connection receives a `MESSAGE` event
-  ws.addEventListener('message', (event) => {
+  ws.onmessage = async function (event: MessageEvent<string>) {
+    console.log('Received websocket message from system app:', event);
     // handle the message
-    void handleWSMessage(event as MessageEvent<string>);
-  });
+    await handleWSMessage(event);
+  };
 
   // When the websocket connection experiences an `ERROR` event, set app to offline
-  ws.addEventListener('error', () => {
+  ws.onerror = function (ev) {
     shouldRun(false);
-  });
+    console.error('Websocket error with system app connection:', ev);
+  };
 
   // When the websocket connection experiences a `CLOSE` event
-  ws.addEventListener('close', () => {
+  ws.onclose = function () {
     // Set app to offline, clear the websocket, and schedule a reconnect attempt
     shouldRun(false);
     ws = null;
     scheduleWsReconnect();
-  });
+  };
 };
 
 

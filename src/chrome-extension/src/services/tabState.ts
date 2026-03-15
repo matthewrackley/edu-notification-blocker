@@ -9,7 +9,6 @@ const tabSnapshots = new Map<number, TrackedTabSnapshot>();
  */
 const normalizeDomain = (domain: string): string => {
   const value = domain.trim().toLowerCase();
-
   try {
     const withProtocol =
       value.startsWith('http://') || value.startsWith('https://')
@@ -33,15 +32,12 @@ const matchesAny = (domain: string, ...domains: string[]): boolean => {
   return domains.some((targetDomain) => matchesExactOrSubdomain(domain, targetDomain));
 };
 
-const getActiveConfig = (): InstallationConfig | null => {
-  return getConfig();
-};
 
 /**
  * Determines if a given domain is watched or not, and by which provider if it is watched.
  */
 export const getMatch = (domain: string): MatchResult => {
-  const config = getActiveConfig();
+  const config = getConfig();
   const hostname = normalizeDomain(domain);
 
   if (!config || !hostname) {

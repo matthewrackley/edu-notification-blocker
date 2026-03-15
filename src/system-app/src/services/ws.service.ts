@@ -16,7 +16,7 @@ interface WsEventPayload<T = Record<string, unknown>> {
  * Singleton-style websocket service for system-app realtime events.
  */
 class WsService {
-  private wss: WebSocketServer | null = null;
+  private wss: WebSocketServer = null as unknown as WebSocketServer;
 
   /**
    * Singleton Setup
@@ -66,6 +66,7 @@ class WsService {
     // We must have a websocket server to broadcast messages, so if we don't have one, we can't do anything
     if (!this.wss) return;
 
+    console.log('[SERVER]: Broadcasting websocket message:', payload);
     const serializedPayload = JSON.stringify(payload);
     this.wss.clients.forEach((client) => {
       client.readyState === WebSocket.OPEN ? client.send(serializedPayload) : undefined;
@@ -80,6 +81,9 @@ class WsService {
    */
   private sendToSocket(socket: WebSocket, payload: WsEventPayload): void {
     socket.readyState === WebSocket.OPEN ? socket.send(JSON.stringify(payload)) : undefined;
+  }
+  private handleMessage (socket: WebSocket, message: string): void {
+    socket.OPEN === socket.readyState ? socket.send(message) : undefined;
   }
 }
 

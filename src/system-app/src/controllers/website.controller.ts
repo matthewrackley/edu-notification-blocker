@@ -44,6 +44,11 @@ const handleResponse = <S extends string | object>(res: Response, status: number
   // if the third argument is a string, we return it as a message field, otherwise we spread the object into the response as body
   const body = typeof data[0] === "string" ? { message: data[0] } : { ...data[0] };
 
+
+  console.log('Sending response:', {
+    status,
+    body
+  });
   // status is 2xx or 3xx, we consider it a successful response and set ok to true, otherwise false
   return res.status(status).json({
     ok: status >= 200 && status < 400 ? true : false,
