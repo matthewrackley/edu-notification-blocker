@@ -30,7 +30,7 @@
     "@types/ws": "^8.18.1",
     "terser-webpack-plugin": "^5.3.14",
     "ts-loader": "^9.5.4",
-    "tsx": "^4.21.0",
+    "tsx": "^4.22.4",
     "typescript": "^5.9.3",
     "webpack": "^5.105.4",
     "webpack-cli": "^6.0.1"
